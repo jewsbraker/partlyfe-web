@@ -1431,19 +1431,26 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
    Semua data disimpan di localStorage browser, bukan di server.
    ========================================================================== */
 
-const STORE_KEY = 'partlyfe_demo_v4';
-const DB_VERSION = 4;
+const STORE_KEY = 'partlyfe_demo_v5';
+const DB_VERSION = 5;
 // Gambar produk tersedia di folder assets/products/img/*.png (aman untuk lokal & GitHub Pages)
 const IMAGE_BASE = 'assets/';
 
 /* ---------- SEED (database/seeders) ---------- */
 const SEED = {
   categories: [
-    {id:1,name:'Pengereman',description:'Kategori Pengereman'},
-    {id:2,name:'Kelistrikan',description:'Kategori Kelistrikan'},
-    {id:3,name:'Kaki-Kaki & Roda',description:'Kategori Kaki-Kaki & Roda'},
-    {id:4,name:'Mesin & Penggerak',description:'Kategori Mesin & Penggerak'},
-    {id:5,name:'Oli & Pelumas',description:'Kategori Oli & Pelumas'}
+    {id:1,name:'Pengereman',description:'Kategori Pengereman',is_active:true},
+    {id:2,name:'Kelistrikan',description:'Kategori Kelistrikan',is_active:true},
+    {id:3,name:'Kaki-Kaki & Roda',description:'Kategori Kaki-Kaki & Roda',is_active:true},
+    {id:4,name:'Mesin & Penggerak',description:'Kategori Mesin & Penggerak',is_active:true},
+    {id:5,name:'Oli & Pelumas',description:'Kategori Oli & Pelumas',is_active:true}
+  ],
+  brands: [
+    {id:1,name:'AHM',is_active:true},{id:2,name:'YGP',is_active:true},{id:3,name:'Aspira',is_active:true},
+    {id:4,name:'Choho',is_active:true},{id:5,name:'Federal',is_active:true},{id:6,name:'MPM',is_active:true},
+    {id:7,name:'NGK',is_active:true},{id:8,name:'Max1',is_active:true},{id:9,name:'Tenshi',is_active:true},
+    {id:10,name:'Thai',is_active:true},{id:11,name:'NPP',is_active:true},{id:12,name:'Maxxis',is_active:true},
+    {id:13,name:'IRC',is_active:true},{id:14,name:'Mikuni',is_active:true}
   ],
   customer_tiers: [ // CustomerTierSeeder
     {id:1,name:'Level 1 - Eceran',slug:'level-1-eceran',price_level:1,discount_percent:0,min_purchase:0,description:null},
@@ -1573,6 +1580,7 @@ function freshDB() {
     version: DB_VERSION, seeded_at: t,
     session: { userId: null, intended: null },
     categories: clone(SEED.categories),
+    brands: clone(SEED.brands),
     customer_tiers: clone(SEED.customer_tiers),
     users: SEED.users.map(u => ({ ...u, created_at: t })),
     products: SEED.products.map(p => ({ ...clone(p), created_at: t })),
@@ -2588,19 +2596,25 @@ function pageTransactions(q) {
   return { title: 'Riwayat Transaksi', cls: 'pg-transactions', html };
 }
 function pageInvoice(q, inv) {
-  const u = me(); const t = DB.transactions.find(x => x.invoice_number === decodeURIComponent(inv) && x.user_id === u.id);
+  const u = me(); const t = DB.transactions.find(x => x.invoice_number === decodeURIComponent(inv) && (x.user_id === u.id || u.role === 'admin'));
   if (!t) return page404();
-  const isPaid = ['processing', 'shipped', 'delivered', 'done'].includes(t.status);
-  const statusText = isPaid ? 'LUNAS' : t.status === 'cancelled' ? 'DIBATALKAN' : 'PENDING';
-  const color = isPaid ? '#2ECC71' : t.status === 'cancelled' ? '#E74C3C' : '#E8521A';
+  const buyer = findUser(t.user_id) || u;
+  const remBal = trxRemainingBalance(t);
+  const paidAmt = Number(t.paid_amount ?? t.dp_amount ?? 0);
+  const isPaid = t.status !== 'cancelled' && remBal <= 0 && t.payment_status === 'paid';
+  const proofPending = !isPaid && t.payment_proof && t.payment_proof_status === 'pending_review';
+  const proofRejected = !isPaid && t.payment_proof_status === 'rejected';
+  const docTitle = t.status === 'cancelled' ? 'NOTA DIBATALKAN' : (isPaid ? 'NOTA LUNAS / INVOICE' : 'SURAT TAGIHAN');
+  const statusText = t.status === 'cancelled' ? 'DIBATALKAN' : (isPaid ? 'LUNAS' : (proofPending ? 'MENUNGGU VERIFIKASI BUKTI' : (paidAmt > 0 ? 'CICILAN / BELUM LUNAS' : 'BELUM LUNAS (TAGIHAN)')));
+  const color = isPaid ? '#2ECC71' : t.status === 'cancelled' ? '#E74C3C' : (proofPending ? '#F39C12' : '#E8521A');
   const th = a => `style="text-align: ${a}; padding: 1rem 0.5rem; font-size: 0.8rem; color: var(--gray-mid); text-transform: uppercase; font-weight: 600;"`;
   const html = `<div class="page-wrapper">
-    <div class="breadcrumb"><a href="#/">HOME</a> <span>/</span> <a href="#/transactions">TRANSAKSI</a> <span>/</span> INVOICE</div>
+    <div class="breadcrumb"><a href="#/">HOME</a> <span>/</span> <a href="#/transactions">TRANSAKSI</a> <span>/</span> ${isPaid ? 'INVOICE' : 'SURAT TAGIHAN'}</div>
     <div class="co-section" style="background: var(--surface-2); max-width: 800px; margin: 2rem auto; padding: 2.5rem;">
       <div class="inv-header" style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 2.5rem; flex-wrap: wrap; gap: 1.5rem;">
         <div><h1 style="font-family: var(--font-display); font-size: 2rem; letter-spacing: 0.05em; color: var(--off-white); margin-bottom: 0.25rem;">PARTLYFE</h1><p style="color: var(--gray-mid); font-size: 0.85rem;">Distributor Sparepart Motor Terpercaya</p></div>
         <div class="inv-header-right" style="text-align: right;">
-          <h2 style="font-family: var(--font-display); font-size: 1.5rem; letter-spacing: 0.05em; color: var(--off-white); margin-bottom: 0.5rem;">INVOICE</h2>
+          <h2 style="font-family: var(--font-display); font-size: 1.5rem; letter-spacing: 0.05em; color: var(--off-white); margin-bottom: 0.5rem;">${docTitle}</h2>
           <p style="font-family: var(--font-mono); color: var(--gray-mid); margin-bottom: 0.5rem;">${esc(t.invoice_number)}</p>
           <span style="display: inline-block; padding: 0.35rem 0.85rem; background: ${color}20; color: ${color}; border-radius: 4px; font-size: 0.75rem; font-weight: 600;">${statusText}</span>
         </div>
@@ -2608,16 +2622,18 @@ function pageInvoice(q, inv) {
       <div class="inv-meta" style="display: flex; justify-content: space-between; margin-bottom: 2.5rem; flex-wrap: wrap; gap: 1.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid rgba(242,239,230,0.08);">
         <div>
           <p style="font-size: 0.7rem; color: var(--gray-mid); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.75rem;">Ditagihkan Kepada:</p>
-          <p style="font-weight: 600; color: var(--off-white); margin-bottom: 0.25rem;">${esc(u.name)}</p>
-          <p style="color: var(--gray-mid); font-size: 0.85rem; margin-bottom: 0.15rem;">${esc(u.phone || '-')}</p>
-          <p style="color: var(--gray-mid); font-size: 0.85rem;">${esc(u.email)}</p>
+          <p style="font-weight: 600; color: var(--off-white); margin-bottom: 0.25rem;">${esc(buyer.name)}</p>
+          <p style="color: var(--gray-mid); font-size: 0.85rem; margin-bottom: 0.15rem;">${esc(buyer.phone || '-')}</p>
+          <p style="color: var(--gray-mid); font-size: 0.85rem;">${esc(buyer.email)}</p>
         </div>
         <div class="inv-meta-right" style="text-align: right;">
-          <p style="font-size: 0.7rem; color: var(--gray-mid); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.75rem;">Tanggal Transaksi:</p>
+          <p style="font-size: 0.7rem; color: var(--gray-mid); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.75rem;">Tanggal &amp; Metode:</p>
           <p style="color: var(--off-white); font-size: 0.85rem;">${fmtDate(t.created_at, 'd F Y H:i')} WIB</p>
+          <p style="color: var(--gray-mid); font-size: 0.8rem; margin-top: 0.25rem;">${esc(t.payment_method || '-')}</p>
+          ${t.due_date ? `<p style="color: #E8521A; font-size: 0.8rem; font-family: var(--font-mono); margin-top: 0.2rem;">Jatuh Tempo: ${esc(t.due_date)}</p>` : ''}
         </div>
       </div>
-      <div style="overflow-x:auto;"><table class="inv-table" style="width: 100%; border-collapse: collapse; margin-bottom: 2.5rem;">
+      <div style="overflow-x:auto;"><table class="inv-table" style="width: 100%; border-collapse: collapse; margin-bottom: 2rem;">
         <thead><tr style="border-bottom: 1px solid rgba(242,239,230,0.08);"><th ${th('left')}>Nama Barang</th><th ${th('center')}>Qty</th><th ${th('right')}>Harga</th><th ${th('right')}>Subtotal</th></tr></thead>
         <tbody>${detailsOf(t.id).map(d => { const p = findProduct(d.product_id); return `<tr style="border-bottom: 1px solid rgba(242,239,230,0.05);">
           <td style="padding: 1rem 0.5rem; color: var(--off-white);">${esc(p ? p.name : 'Produk tidak tersedia')}</td>
@@ -2625,20 +2641,63 @@ function pageInvoice(q, inv) {
           <td class="inv-num" style="padding: 1rem 0.5rem; text-align: right; font-family: var(--font-mono); color: var(--gray-mid);">${rp(d.price)}</td>
           <td class="inv-num" style="padding: 1rem 0.5rem; text-align: right; font-family: var(--font-mono); color: var(--off-white);">${rp(d.qty * d.price)}</td></tr>`; }).join('')}
         </tbody></table></div>
-      <div style="display: flex; justify-content: flex-end;"><div class="inv-summary" style="width: 280px; max-width:100%;">
-        <div style="display: flex; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid rgba(242,239,230,0.08);"><span style="color: var(--gray-mid);">Subtotal</span><span style="font-family: var(--font-mono);">${rp(t.total_amount)}</span></div>
-        <div style="display: flex; justify-content: space-between; padding: 1.25rem 0; margin-top: 0.5rem; border-top: 2px solid var(--orange);"><span style="font-family: var(--font-display); font-size: 1.2rem; color: var(--off-white);">TOTAL</span><span style="font-family: var(--font-mono); font-size: 1.3rem; color: var(--orange);">${rp(t.total_amount)}</span></div>
+      <div style="display: flex; justify-content: flex-end;"><div class="inv-summary" style="width: 300px; max-width:100%;">
+        <div style="display: flex; justify-content: space-between; padding: 0.65rem 0; border-bottom: 1px solid rgba(242,239,230,0.08);"><span style="color: var(--gray-mid);">Total Tagihan</span><span style="font-family: var(--font-mono);">${rp(t.total_amount)}</span></div>
+        ${paidAmt > 0 ? `<div style="display: flex; justify-content: space-between; padding: 0.65rem 0; border-bottom: 1px solid rgba(242,239,230,0.08);"><span style="color: var(--gray-mid);">Sudah Dibayar / Titip</span><span style="font-family: var(--font-mono); color: #2ECC71;">${rp(paidAmt)}</span></div>` : ''}
+        <div style="display: flex; justify-content: space-between; padding: 1.1rem 0; margin-top: 0.4rem; border-top: 2px solid var(--orange);"><span style="font-family: var(--font-display); font-size: 1.2rem; color: var(--off-white);">${isPaid ? 'TOTAL LUNAS' : 'SISA TAGIHAN'}</span><span style="font-family: var(--font-mono); font-size: 1.3rem; color: ${isPaid ? '#2ECC71' : 'var(--orange)'};">${rp(isPaid ? t.total_amount : remBal)}</span></div>
       </div></div>
-      <div class="inv-footer" style="text-align: center; margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid rgba(242,239,230,0.08); color: var(--gray-mid); font-size: 0.85rem; line-height: 1.8;">
-        <p style="margin-bottom: 0.25rem;">Terima kasih telah berbelanja di Partlyfe.</p><p>Simpan nota ini sebagai bukti transaksi Anda yang sah.</p>
+      ${!isPaid && t.status !== 'cancelled' ? `
+      <div style="margin-top: 2rem; padding: 1.35rem; background: #141412; border: 1px solid rgba(232,82,26,0.35); border-radius: 6px;">
+        <div style="font-family: var(--font-display); font-size: 1.2rem; color: var(--orange); margin-bottom: 0.65rem;">INSTRUKSI PEMBAYARAN &amp; UPLOAD BUKTI TRANSFER</div>
+        <div style="font-size: 0.84rem; color: var(--gray-light); line-height: 1.6; margin-bottom: 1rem;">
+          Silakan transfer sebesar <strong style="color:var(--orange); font-family:var(--font-mono);">${rp(remBal)}</strong> ke salah satu rekening resmi Partlyfe berikut:<br>
+          &bull; <strong>BCA</strong>: <span style="font-family:var(--font-mono);">123-456-7890</span> a.n. <strong>PT Partlyfe Sparepart</strong><br>
+          &bull; <strong>Mandiri</strong>: <span style="font-family:var(--font-mono);">987-654-3210</span> a.n. <strong>PT Partlyfe Sparepart</strong>
+        </div>
+        ${proofRejected ? `<div style="padding:0.65rem 0.85rem;background:rgba(231,76,60,0.15);border:1px solid #E74C3C;border-radius:4px;color:#ff7675;font-size:0.82rem;margin-bottom:0.85rem;">Bukti transfer sebelumnya ditolak admin. Silakan upload ulang bukti transfer yang jelas.</div>` : ''}
+        ${t.payment_proof ? `
+        <div style="margin-bottom: 1rem; padding: 0.85rem; background: rgba(243,156,18,0.08); border: 1px solid rgba(243,156,18,0.3); border-radius: 4px;">
+          <div style="font-size:0.8rem; color:#F39C12; font-weight:600; margin-bottom:0.5rem;">Bukti Transfer Terunggah (${fmtDate(t.payment_proof_at, 'd/m/Y H:i')}) — Menunggu Verifikasi Admin</div>
+          <img src="${t.payment_proof}" alt="Bukti Transfer" style="max-width:220px; max-height:220px; border-radius:4px; border:1px solid rgba(242,239,230,0.15); display:block;">
+          ${t.payment_proof_note ? `<div style="font-size:0.78rem; color:var(--gray-light); margin-top:0.4rem;">Catatan: ${esc(t.payment_proof_note)}</div>` : ''}
+        </div>` : ''}
+        <form onsubmit="event.preventDefault();uploadPaymentProof(${t.id})" style="display:flex; flex-direction:column; gap:0.7rem;">
+          <div>
+            <label style="display:block; font-size:0.78rem; color:var(--gray-mid); margin-bottom:0.35rem;">${t.payment_proof ? 'Ganti / Upload Ulang Bukti Transfer (JPG/PNG)' : 'Upload Foto Bukti Transfer (JPG/PNG) *'}</label>
+            <input type="file" id="proofFile" accept="image/*" required style="width:100%; background:#0A0A08; border:1px solid rgba(242,239,230,0.14); color:var(--off-white); padding:0.55rem; border-radius:3px;">
+          </div>
+          <div>
+            <label style="display:block; font-size:0.78rem; color:var(--gray-mid); margin-bottom:0.35rem;">Nama Pengirim / Bank / Catatan (Opsional)</label>
+            <input type="text" id="proofNote" placeholder="Contoh: Transfer BCA a.n. Budi" value="${esc(t.payment_proof_note || '')}" style="width:100%; background:#0A0A08; border:1px solid rgba(242,239,230,0.14); color:var(--off-white); padding:0.55rem 0.75rem; border-radius:3px;">
+          </div>
+          <div><button type="submit" class="btn btn-primary btn-sm">Kirim Bukti Transfer</button></div>
+        </form>
+      </div>` : ''}
+      <div class="inv-footer" style="text-align: center; margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid rgba(242,239,230,0.08); color: var(--gray-mid); font-size: 0.85rem; line-height: 1.8;">
+        <p style="margin-bottom: 0.25rem;">${isPaid ? 'Terima kasih telah berbelanja di Partlyfe. Nota ini sah sebagai bukti pelunasan.' : 'Ini adalah Surat Tagihan sementara. Nota Lunas resmi akan terbit setelah pembayaran diverifikasi admin.'}</p>
       </div>
-      <div class="inv-actions" style="display: flex; justify-content: center; gap: 0.75rem; margin-top: 1.75rem; flex-wrap: wrap;">
-        <button type="button" class="btn btn-primary" onclick="downloadInvoice('${esc(t.invoice_number)}')">Download Nota</button>
+      <div class="inv-actions" style="display: flex; justify-content: center; gap: 0.75rem; margin-top: 1.5rem; flex-wrap: wrap;">
+        <button type="button" class="btn btn-primary" onclick="downloadInvoice('${esc(t.invoice_number)}')">${isPaid ? 'Download Nota Lunas' : 'Download Surat Tagihan'}</button>
         <button type="button" class="btn btn-outline" onclick="window.print()">Cetak / Simpan PDF</button>
       </div>
     </div>
   </div>`;
-  return { title: 'Invoice ' + t.invoice_number, cls: 'pg-invoice', html };
+  return { title: (isPaid ? 'Invoice ' : 'Surat Tagihan ') + t.invoice_number, cls: 'pg-invoice', html };
+}
+function uploadPaymentProof(tid) {
+  const f = $('#proofFile')?.files?.[0];
+  if (!f) return toast('error', 'Pilih File', 'Silakan pilih gambar bukti transfer.');
+  const reader = new FileReader();
+  reader.onload = e => {
+    const t = DB.transactions.find(x => x.id === tid); if (!t) return;
+    t.payment_proof = e.target.result;
+    t.payment_proof_at = nowIso();
+    t.payment_proof_note = ($('#proofNote')?.value || '').trim() || null;
+    t.payment_proof_status = 'pending_review';
+    save(); rerender();
+    toast('success', 'Bukti Terkirim', 'Bukti transfer berhasil diunggah dan menunggu verifikasi admin.');
+  };
+  reader.readAsDataURL(f);
 }
 function downloadInvoice(inv) {
   const u = me(); if (!u) return;
@@ -2919,7 +2978,8 @@ const closeModal = id => $('#' + id)?.classList.remove('active');
 const ADMIN_MODULES = [
   { code: 'DASH', title: 'Analytics Dashboard', route: '#/admin/dashboard', desc: 'Ringkasan KPI, grafik arus kas, stok menipis & widget', kw: 'dashboard analitik analytics statistik grafik chart omzet kpi ringkasan home' },
   { code: 'PROD', title: 'Data Item / Produk', route: '#/admin/products', desc: 'Kelola katalog sparepart, SKU, harga grosir & stok', kw: 'produk product barang katalog sparepart sku harga modal stok tambah edit hapus item' },
-  { code: 'KAT', title: 'Kategori / Jenis', route: '#/admin/categories', desc: 'Tambah, edit, atau hapus kategori sparepart', kw: 'kategori category categories tambah edit hapus kelompok jenis barang' },
+  { code: 'KAT', title: 'Kategori / Jenis', route: '#/admin/categories', desc: 'Tambah, edit, aktif/nonaktifkan, atau hapus kategori sparepart', kw: 'kategori category categories tambah edit hapus aktif nonaktif' },
+  { code: 'MRK', title: 'Manajemen Merek / Brand', route: '#/admin/brands', desc: 'Kelola daftar merek sparepart, tambah, edit, atau nonaktifkan merek', kw: 'merek brand brands merk tambah edit nonaktif aktif master' },
   { code: 'SAT', title: 'Master Satuan Barang', route: '#/admin/units', desc: 'Daftar satuan barang (PCS, SET, BTL, DUS, LTR)', kw: 'satuan unit units master pcs set botol dus' },
   { code: 'SUP', title: 'Master Supplier / Pemasok', route: '#/admin/suppliers', desc: 'Daftar supplier sparepart, kontak, & termin hutang', kw: 'supplier pemasok vendor master data kontak' },
   { code: 'GDG', title: 'Master Gudang / Departemen', route: '#/admin/warehouses', desc: 'Daftar gudang & departemen keluar barang (UTM, BKL, CAB)', kw: 'gudang warehouse departemen dept utm bkl cabang' },
@@ -2946,6 +3006,7 @@ const SAP_FOLDERS = [
   { id: 'master', label: 'Master Data', icon: '&#128193;', items: [
     ['products', '#/admin/products', 'Data Item / Produk'],
     ['categories', '#/admin/categories', 'Kategori / Jenis'],
+    ['brands', '#/admin/brands', 'Merek / Brand'],
     ['units', '#/admin/units', 'Satuan Barang'],
     ['suppliers', '#/admin/suppliers', 'Supplier / Pemasok'],
     ['warehouses', '#/admin/warehouses', 'Gudang / Departemen'],
@@ -3129,10 +3190,52 @@ function bindAdminShell() {
   maybeShowPiutangPopup();
   initSearchableSelects();
 }
+function syncSearchableSelect(sel) {
+  if (!sel) return;
+  const wrap = sel.closest('.sc-wrap');
+  const inp = wrap?.querySelector('.sc-input');
+  if (inp) inp.value = sel.selectedOptions[0]?.text || '';
+}
+function quickCreateComboOption(type, rawName, sel) {
+  const name = String(rawName || '').trim();
+  if (!name) return null;
+  if (type === 'brand') {
+    let b = (DB.brands || []).find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!b) { b = { id: nextId('brands'), name, is_active: true }; DB.brands.push(b); save(); }
+    else { b.is_active = true; save(); }
+    if (![...sel.options].some(o => o.value === b.name)) sel.add(new Option(b.name, b.name));
+    sel.value = b.name;
+    adminToast('success', `Merek "${b.name}" ditambahkan & dipilih.`);
+    return b.name;
+  }
+  if (type === 'category') {
+    let c = (DB.categories || []).find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!c) { c = { id: nextId('categories'), name, description: null, is_active: true }; DB.categories.push(c); save(); }
+    else { c.is_active = true; save(); }
+    if (![...sel.options].some(o => String(o.value) === String(c.id))) sel.add(new Option(c.name, String(c.id)));
+    sel.value = String(c.id);
+    adminToast('success', `Kategori "${c.name}" ditambahkan & dipilih.`);
+    return String(c.id);
+  }
+  if (type === 'unit') {
+    const code = name.toUpperCase();
+    let u = (DB.units || []).find(x => x.code.toLowerCase() === code.toLowerCase());
+    if (!u) { u = { id: nextId('units'), code, name: code, description: null }; DB.units.push(u); save(); }
+    if (![...sel.options].some(o => o.value === u.code)) sel.add(new Option(`${u.code} - ${u.name}`, u.code));
+    sel.value = u.code;
+    adminToast('success', `Satuan "${u.code}" ditambahkan & dipilih.`);
+    return u.code;
+  }
+  return null;
+}
 function initSearchableSelects() {
   $$('.adm select.form-control').forEach(sel => {
-    if (sel.dataset.scDone || sel.disabled || sel.dataset.plain === '1' || sel.options.length <= 4) return;
+    const forceCombo = sel.dataset.combo === '1';
+    if (sel.dataset.scDone || sel.disabled || sel.dataset.plain === '1' || (!forceCombo && sel.options.length <= 4)) return;
     sel.dataset.scDone = '1';
+    const wasRequired = sel.hasAttribute('required');
+    if (wasRequired) sel.removeAttribute('required');
+    const creatable = sel.dataset.creatable || '';
     const wrap = document.createElement('div');
     wrap.className = 'sc-wrap';
     sel.parentNode.insertBefore(wrap, sel);
@@ -3141,8 +3244,9 @@ function initSearchableSelects() {
     const inp = document.createElement('input');
     inp.type = 'text';
     inp.className = 'form-control sc-input';
-    inp.placeholder = 'Klik untuk pilih / ketik untuk cari...';
+    inp.placeholder = creatable ? 'Pilih atau ketik untuk tambah baru...' : 'Klik untuk pilih / ketik untuk cari...';
     inp.value = sel.selectedOptions[0]?.text || '';
+    if (wasRequired) inp.required = true;
     const caret = document.createElement('span');
     caret.className = 'sc-caret';
     caret.innerHTML = '&#9660;';
@@ -3156,12 +3260,19 @@ function initSearchableSelects() {
       const s = q.trim().toLowerCase();
       const opts = [...sel.options];
       const filtered = (s ? opts.filter(o => o.text.toLowerCase().includes(s)) : opts).slice(0, 15);
-      listBox.innerHTML = filtered.length
-        ? filtered.map(o => `<div class="sc-opt ${o.value === sel.value ? 'active' : ''}" data-val="${esc(o.value)}">${esc(o.text)}</div>`).join('')
-        : '<div class="sc-empty">Data tidak ditemukan</div>';
+      const exactMatch = s && opts.some(o => o.text.toLowerCase() === s || o.value.toLowerCase() === s);
+      let html = filtered.map(o => `<div class="sc-opt ${o.value === sel.value ? 'active' : ''}" data-val="${esc(o.value)}">${esc(o.text)}</div>`).join('');
+      if (creatable && s && !exactMatch) {
+        html += `<div class="sc-opt" data-create="${esc(q.trim())}" style="color:#2ECC71;font-weight:600;border-top:1px dashed rgba(242,239,230,0.12);">+ Tambah "${esc(q.trim())}"</div>`;
+      }
+      listBox.innerHTML = html || '<div class="sc-empty">Data tidak ditemukan</div>';
       $$('.sc-opt', listBox).forEach(el => el.addEventListener('mousedown', e => {
         e.preventDefault();
-        sel.value = el.dataset.val;
+        if (el.dataset.create) {
+          quickCreateComboOption(creatable, el.dataset.create, sel);
+        } else {
+          sel.value = el.dataset.val;
+        }
         inp.value = sel.selectedOptions[0]?.text || '';
         listBox.classList.remove('show');
         sel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -3497,9 +3608,9 @@ function pageAdminProducts(q) {
       <div class="form-grid">
         <div class="form-group" style="grid-column: span 2;"><label>Nama Produk *</label><input type="text" name="name" id="name" class="form-control" required maxlength="255" placeholder="Contoh: Kampas Rem Depan Vario 125"></div>
         <div class="form-group"><label>Kode Barang (SKU)</label><input type="text" name="item_code" id="item_code" class="form-control" placeholder="Kosongkan untuk auto-generate"></div>
-        <div class="form-group"><label>Brand *</label><input type="text" name="brand" id="brand" class="form-control" required maxlength="255" placeholder="Contoh: Brembo, Honda"></div>
-        <div class="form-group"><label>Kategori *</label><select name="category_id" id="category_id" class="form-control" required><option value="">Pilih Kategori</option>${DB.categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
-        <div class="form-group"><label>Satuan *</label><input type="text" name="unit" id="unit" class="form-control" value="PCS" required maxlength="50"></div>
+        <div class="form-group"><label>Merek / Brand *</label><select name="brand" id="brand" class="form-control" data-combo="1" data-creatable="brand" required><option value="">Pilih / Ketik Merek</option>${(DB.brands || []).filter(b => b.is_active !== false).map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Kategori *</label><select name="category_id" id="category_id" class="form-control" data-combo="1" data-creatable="category" required><option value="">Pilih / Ketik Kategori</option>${DB.categories.filter(c => c.is_active !== false).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Satuan *</label><select name="unit" id="unit" class="form-control" data-combo="1" data-creatable="unit" required>${(DB.units || []).map(u => `<option value="${esc(u.code)}">${esc(u.code)} - ${esc(u.name)}</option>`).join('')}</select></div>
         <div class="form-group"><label>Harga Modal *</label><input type="number" name="base_price" id="base_price" class="form-control" min="0" required placeholder="0"></div>
         <div class="form-group"><label>Stok Awal *</label><input type="number" name="current_stock" id="current_stock" class="form-control" min="0" step="1" required placeholder="0"></div>
       </div>
@@ -3615,14 +3726,25 @@ function renderAdminProductsList(page = 1) {
 }
 function openProductModal() {
   $('#productForm').reset(); $('#productId').value = ''; $('#image-preview').innerHTML = '';
+  $('#unit').value = 'PCS';
+  ['#brand', '#category_id', '#unit'].forEach(s => syncSearchableSelect($(s)));
   $('#modalTitle').textContent = 'Tambah Produk'; openModal('productModal');
 }
 function editProduct(id) {
   const p = findProduct(id); if (!p) return adminToast('error', 'Gagal mengambil data produk');
   $('#productForm').reset(); $('#image-preview').innerHTML = '';
   $('#modalTitle').textContent = 'Edit Produk';
-  $('#productId').value = p.id; $('#item_code').value = p.item_code || ''; $('#name').value = p.name || ''; $('#brand').value = p.brand || '';
-  $('#category_id').value = p.category_id || ''; $('#unit').value = p.unit || 'PCS'; $('#base_price').value = p.base_price || 0; $('#current_stock').value = p.current_stock || 0;
+  $('#productId').value = p.id; $('#item_code').value = p.item_code || ''; $('#name').value = p.name || '';
+  if (p.brand && ![...$('#brand').options].some(o => o.value === p.brand)) $('#brand').add(new Option(p.brand, p.brand));
+  $('#brand').value = p.brand || '';
+  if (p.category_id && ![...$('#category_id').options].some(o => String(o.value) === String(p.category_id))) {
+    const c = findCategory(p.category_id); if (c) $('#category_id').add(new Option(c.name, String(c.id)));
+  }
+  $('#category_id').value = p.category_id || '';
+  if (p.unit && ![...$('#unit').options].some(o => o.value === p.unit)) $('#unit').add(new Option(p.unit, p.unit));
+  $('#unit').value = p.unit || 'PCS';
+  $('#base_price').value = p.base_price || 0; $('#current_stock').value = p.current_stock || 0;
+  ['#brand', '#category_id', '#unit'].forEach(s => syncSearchableSelect($(s)));
   tierLevels().forEach(l => { const el = $('#price_level_' + l); if (el) el.value = hasPrice(p, l) ? p.prices[l] : ''; });
   openModal('productModal');
 }
@@ -4200,6 +4322,14 @@ function pageAdminOrder(q, id) {
             ${['pending', 'processing', 'shipped', 'delivered', 'done', 'cancelled'].map(s => `<option value="${s}" ${o.status === s ? 'selected' : ''}>${ucfirst(s)}</option>`).join('')}
           </select>
         </div>
+        ${o.payment_proof ? `<div class="order-card" style="margin-top: 1.5rem;"><h2 class="section-header">Bukti Transfer Pelanggan</h2>
+          <img src="${o.payment_proof}" alt="Bukti Transfer" style="width:100%; max-height:240px; object-fit:contain; border-radius:4px; border:1px solid rgba(242,239,230,0.1); margin-bottom:0.75rem;">
+          <div style="font-size:0.78rem; color:var(--gray-mid); margin-bottom:0.75rem;">Diunggah: ${fmtDate(o.payment_proof_at, 'd/m/Y H:i')}${o.payment_proof_note ? `<br>Catatan: ${esc(o.payment_proof_note)}` : ''}</div>
+          ${o.payment_status !== 'paid' ? `<div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" style="background:#27ae60;" onclick="verifyPaymentProof(${o.id}, true)">Verifikasi &amp; Lunas</button>
+            <button type="button" class="btn btn-sm btn-outline" style="border-color:#E74C3C; color:#E74C3C;" onclick="verifyPaymentProof(${o.id}, false)">Tolak Bukti</button>
+          </div>` : '<div style="color:#2ECC71; font-size:0.82rem; font-weight:600;">&#10004; Pembayaran sudah diverifikasi &amp; LUNAS</div>'}
+        </div>` : ''}
       </aside>
     </div>
   </div>`;
@@ -4238,6 +4368,27 @@ function updateOrderStatus(id, status) { // AdminController@updateOrderStatus
   o.status = status;
   if (o.user_id) notify(o.user_id, 'Status Pesanan Diperbarui', `Status pesanan #${o.invoice_number} diubah menjadi ${ucfirst(status)}.`, 'system');
   save(); rerender(); adminToast('success', 'Status pesanan berhasil diperbarui.');
+}
+function verifyPaymentProof(id, approve) {
+  const o = DB.transactions.find(t => t.id === id); if (!o) return;
+  if (approve) {
+    const rem = trxRemainingBalance(o);
+    if (rem > 0) {
+      DB.receivable_payments.push({ id: nextId('receivable_payments'), transaction_id: o.id, user_id: o.user_id, recorded_by: me()?.id || 1, amount: rem, payment_method: 'Transfer Bank (Bukti Diverifikasi)', payment_date: nowIso(), reference_number: o.invoice_number, notes: o.payment_proof_note || 'Verifikasi bukti transfer pelanggan' });
+    }
+    o.paid_amount = Number(o.total_amount);
+    o.dp_amount = Number(o.total_amount);
+    o.payment_status = 'paid';
+    o.payment_proof_status = 'verified';
+    if (o.status === 'pending') o.status = 'processing';
+    if (o.user_id) notify(o.user_id, 'Pembayaran Diverifikasi (LUNAS)', `Bukti transfer untuk #${o.invoice_number} telah diverifikasi. Nota Lunas Anda kini tersedia.`, 'system');
+    adminToast('success', 'Bukti transfer diverifikasi & tagihan ditandai LUNAS.');
+  } else {
+    o.payment_proof_status = 'rejected';
+    if (o.user_id) notify(o.user_id, 'Bukti Transfer Ditolak', `Bukti transfer untuk #${o.invoice_number} ditolak. Silakan unggah ulang bukti yang jelas.`, 'system');
+    adminToast('info', 'Bukti transfer ditolak dan pelanggan telah diberitahu.');
+  }
+  save(); rerender();
 }
 
 /* ---------- Back Office: Penjualan ala iPOS 4.0.5.0 (Buat & Edit Nota) ---------- */
@@ -5730,16 +5881,21 @@ function pageAdminCategories() {
     <button class="btn" onclick="openCategoryEditor()">+ Tambah Kategori</button>
   </div>
   <div class="admin-table-wrapper table-scroll"><table class="admin-table">
-    <thead><tr><th>No</th><th>Nama Kategori</th><th>Deskripsi</th><th>Jumlah Produk</th><th>Aksi</th></tr></thead>
-    <tbody>${cats.length ? cats.map((c, i) => `<tr>
+    <thead><tr><th>No</th><th>Nama Kategori</th><th>Deskripsi</th><th>Status</th><th>Jumlah Produk</th><th>Aksi</th></tr></thead>
+    <tbody>${cats.length ? cats.map((c, i) => {
+      const act = c.is_active !== false;
+      return `<tr style="${act ? '' : 'opacity:0.55;'}">
       <td>${i + 1}</td>
       <td>${esc(c.name)}</td>
       <td style="color:var(--text-muted);">${esc(c.description || '-')}</td>
+      <td><span style="padding:0.2rem 0.55rem;border-radius:4px;font-size:0.74rem;font-weight:600;background:${act ? 'rgba(46,204,113,0.16)' : 'rgba(231,76,60,0.16)'};color:${act ? '#2ECC71' : '#E74C3C'};">${act ? 'Aktif' : 'Nonaktif'}</span></td>
       <td><span style="background:rgba(232,82,26,.16); color:var(--orange); padding:0.25rem 0.65rem; border-radius:4px; font-weight:600; font-size:.8rem;">${catCount(c.id)} produk</span></td>
       <td style="white-space:nowrap;">
         <button class="btn btn-sm" style="background:transparent; border:1px solid var(--orange); color:var(--orange);" onclick="openCategoryEditor(${c.id})">Edit</button>
-        <button class="btn btn-sm" style="background:transparent; border:1px solid #dc3545; color:#dc3545; margin-left:0.5rem;" onclick="deleteCategory(${c.id})">Hapus</button>
-      </td></tr>`).join('') : '<tr><td colspan="5" style="text-align:center; color:var(--text-muted);">Belum ada kategori produk</td></tr>'}
+        <button class="btn btn-sm btn-outline" style="margin-left:0.35rem;" onclick="toggleCategoryActive(${c.id})">${act ? 'Nonaktifkan' : 'Aktifkan'}</button>
+        <button class="btn btn-sm" style="background:transparent; border:1px solid #dc3545; color:#dc3545; margin-left:0.35rem;" onclick="deleteCategory(${c.id})">Hapus</button>
+      </td></tr>`;
+    }).join('') : '<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">Belum ada kategori produk</td></tr>'}
     </tbody></table></div>
   <div id="catEditModal" class="modal"><div class="modal-content">
     <div class="modal-header-custom"><h3 id="catModalTitle">Tambah Kategori</h3></div>
@@ -5769,9 +5925,66 @@ function saveCategory() {
   const slug = slugify(name);
   if (DB.categories.some(c => slugify(c.name) === slug && c.id !== id)) return adminToast('error', 'Gagal: nama kategori sudah ada.');
   if (id) Object.assign(findCategory(id), { name, description: desc });
-  else DB.categories.push({ id: nextId('categories'), name, description: desc });
+  else DB.categories.push({ id: nextId('categories'), name, description: desc, is_active: true });
   save(); closeModal('catEditModal'); rerender();
   adminToast('success', id ? 'Kategori berhasil diperbarui.' : 'Kategori baru berhasil ditambahkan.');
+}
+function toggleCategoryActive(id) {
+  const c = findCategory(id); if (!c) return;
+  c.is_active = c.is_active === false ? true : false;
+  save(); rerender();
+  adminToast('success', `Kategori "${c.name}" ${c.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`);
+}
+function pageAdminBrands() {
+  const list = DB.brands || [];
+  const brandCount = name => DB.products.filter(p => String(p.brand || '').toLowerCase() === String(name).toLowerCase()).length;
+  const html = `
+  <div class="admin-page-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;">
+    <div><h2 class="admin-page-title">Manajemen Merek / Brand</h2><p style="color:var(--gray-mid);font-size:.82rem;margin:.25rem 0 0;">Kelola daftar merek agar bisa dipilih lewat dropdown atau ditambah cepat saat input produk.</p></div>
+  </div>
+  <div style="display:grid;grid-template-columns:320px 1fr;gap:1.25rem;align-items:start;">
+    <div class="admin-card"><h3 class="admin-card-title">Tambah Merek Baru</h3>
+      <form onsubmit="event.preventDefault();addMasterBrand()">
+        <div class="form-group"><label>Nama Merek / Brand *</label><input type="text" id="mbName" class="form-control" required placeholder="Contoh: Brembo, TDR, Daytona"></div>
+        <button type="submit" class="btn">Simpan Merek</button>
+      </form>
+    </div>
+    <div class="admin-table-wrapper table-scroll"><table class="admin-table">
+      <thead><tr><th>No</th><th>Nama Merek</th><th>Status</th><th>Jumlah Produk</th><th>Aksi</th></tr></thead>
+      <tbody>${list.length ? list.map((b, i) => {
+        const act = b.is_active !== false, cnt = brandCount(b.name);
+        return `<tr style="${act ? '' : 'opacity:0.55;'}">
+          <td>${i + 1}</td>
+          <td style="font-weight:600;">${esc(b.name)}</td>
+          <td><span style="padding:0.2rem 0.55rem;border-radius:4px;font-size:0.74rem;font-weight:600;background:${act ? 'rgba(46,204,113,0.16)' : 'rgba(231,76,60,0.16)'};color:${act ? '#2ECC71' : '#E74C3C'};">${act ? 'Aktif' : 'Nonaktif'}</span></td>
+          <td style="font-family:var(--font-mono);">${cnt} produk</td>
+          <td style="white-space:nowrap;">
+            <button type="button" class="btn btn-sm btn-outline" onclick="toggleBrandActive(${b.id})">${act ? 'Nonaktifkan' : 'Aktifkan'}</button>
+            <button type="button" class="btn btn-sm" style="background:transparent;border:1px solid #dc3545;color:#dc3545;margin-left:0.35rem;" onclick="deleteBrand(${b.id})">Hapus</button>
+          </td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);">Belum ada merek.</td></tr>'}</tbody>
+    </table></div>
+  </div>`;
+  return { shell: 'admin', nav: 'brands', title: 'Manajemen Merek', cls: 'pg-abrands', html };
+}
+function addMasterBrand() {
+  const name = ($('#mbName')?.value || '').trim(); if (!name) return;
+  if ((DB.brands || []).some(b => b.name.toLowerCase() === name.toLowerCase())) return adminToast('error', `Merek "${name}" sudah ada.`);
+  DB.brands.push({ id: nextId('brands'), name, is_active: true });
+  save(); rerender(); adminToast('success', `Merek "${name}" ditambahkan.`);
+}
+function toggleBrandActive(id) {
+  const b = (DB.brands || []).find(x => x.id === id); if (!b) return;
+  b.is_active = b.is_active === false ? true : false;
+  save(); rerender(); adminToast('success', `Merek "${b.name}" ${b.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`);
+}
+function deleteBrand(id) {
+  const b = (DB.brands || []).find(x => x.id === id); if (!b) return;
+  const cnt = DB.products.filter(p => String(p.brand || '').toLowerCase() === b.name.toLowerCase()).length;
+  if (cnt > 0) return adminToast('error', `Merek "${b.name}" masih dipakai ${cnt} produk. Gunakan Nonaktifkan jika tidak ingin ditampilkan.`);
+  DB.brands = DB.brands.filter(x => x.id !== id);
+  save(); rerender(); adminToast('success', `Merek "${b.name}" dihapus.`);
 }
 function deleteCategory(id) {
   const cnt = catCount(id);
@@ -6453,6 +6666,7 @@ const ROUTES = [
   [/^\/admin\/dashboard$/, pageAdminDashboard, { admin: true }],
   [/^\/admin\/products$/, pageAdminProducts, { admin: true }],
   [/^\/admin\/categories$/, pageAdminCategories, { admin: true }],
+  [/^\/admin\/brands$/, pageAdminBrands, { admin: true }],
   [/^\/admin\/units$/, pageAdminUnits, { admin: true }],
   [/^\/admin\/suppliers$/, pageAdminSuppliers, { admin: true }],
   [/^\/admin\/warehouses$/, pageAdminWarehouses, { admin: true }],
